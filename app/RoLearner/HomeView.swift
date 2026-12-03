@@ -37,6 +37,9 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var resumeCandidate: Pack?
     @State private var pendingLaunch: PlayerLaunch?
+    // An episode held back because Whisper can't run yet: the learner decides
+    // whether to practise with Apple's recogniser alone.
+    @State private var whisperGate: PlayerLaunch?
     @State private var share: ShareItem?
     @State private var showResults = false
     @State private var showFeedback = false
@@ -53,6 +56,9 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
+                if whisperMissing, let problem = whisper.problem {
+                    WhisperCard(state: whisper.state, problem: problem) { whisper.download() }
+                }
                 NextStepCard(step: store.nextStep, linked: store.autoSync,
                              syncing: store.syncing, act: act)
                 if let first = store.inProgress.first, !isContinueStep {
@@ -140,6 +146,22 @@ struct HomeView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { onboarded = !$0 })) {
             OnboardingView { onboarded = true }.environmentObject(store)
+        }
+        .alert(whisperGateTitle, isPresented: Binding(
+            get: { whisperGate != nil },
+            set: { if !$0 { whisperGate = nil } }
+        )) {
+            switch whisper.state {
+            case .notDownloaded, .failed:
+                Button(whisper.state == .notDownloaded ? "Download Whisper" : "Try again") { whisper.download() }
+                Button("Practise with Apple only") { start(whisperGate) }
+                Button("Cancel", role: .cancel) {}
+            default:
+                Button("Start anyway") { start(whisperGate) }
+                Button("Wait", role: .cancel) {}
+            }
+        } message: {
+            Text(whisper.problem ?? "")
         }
         .alert("Import problem", isPresented: Binding(
             get: { store.lastError != nil },
@@ -499,9 +521,34 @@ struct HomeView: View {
         }
     }
 
-    /// Start an episode in the player; one plays at a time.
+    /// Whisper is the chosen recogniser for listened answers but can't run.
+    private var whisperMissing: Bool {
+        voiceMode && recognitionMode == "whisper" && !whisper.isReady
+    }
+
+    private var whisperGateTitle: String {
+        switch whisper.state {
+        case .downloading, .loading: return "Whisper isn't ready yet"
+        default: return "Whisper is off"
+        }
+    }
+
+    /// Start an episode in the player, after asking first if Whisper can't
+    /// listen: without it the answers are graded by Apple's recogniser alone,
+    /// which once went on for a week unnoticed (12E–13B).
     private func play(_ launch: PlayerLaunch?) {
         guard let launch else { return }
+        if whisperMissing {
+            whisperGate = launch
+            return
+        }
+        start(launch)
+    }
+
+    /// One episode plays at a time.
+    private func start(_ launch: PlayerLaunch?) {
+        guard let launch else { return }
+        Log.write("start \(launch.pack.header.slug) with \(whisperMissing ? "Apple only: whisper \(whisper.statusText)" : "whisper ready")", "speech")
         active?.close()
         active = SessionEngine(pack: launch.pack, store: store, voiceMode: voiceMode,
                                headsetMic: headsetMic, resume: launch.resume)
@@ -630,6 +677,40 @@ struct NextStepCard: View {
         case .continueEpisode, .practise: return "play.fill"
         case .upload: return "arrow.up.doc"
         case .askClaude: return "text.bubble"
+        }
+    }
+}
+
+/// On the home screen while Whisper is the chosen recogniser but can't run:
+/// says so, and offers the one thing that fixes it.
+struct WhisperCard: View {
+    let state: WhisperEngine.State
+    let problem: String
+    let fix: () -> Void
+
+    var body: some View {
+        CardBox(stroke: Theme.notQuite) {
+            SectionLabel(text: title, color: Theme.notQuite)
+            Text(problem).font(.system(size: 15)).foregroundStyle(Theme.text2)
+            switch state {
+            case .notDownloaded:
+                Button("Download Whisper", action: fix).buttonStyle(AccentButtonStyle())
+            case .failed:
+                Button("Try again", action: fix).buttonStyle(AccentButtonStyle())
+            case .downloading(let p):
+                ProgressView(value: p).tint(Theme.accent)
+            case .loading:
+                ProgressView().tint(Theme.accent)
+            case .ready:
+                EmptyView()
+            }
+        }
+    }
+
+    private var title: String {
+        switch state {
+        case .downloading, .loading: return "WHISPER ISN'T READY YET"
+        default: return "WHISPER IS OFF"
         }
     }
 }

@@ -46,12 +46,40 @@ final class WhisperEngine: ObservableObject {
         return url
     }()
 
-    private var savedFolder: URL? {
-        get { UserDefaults.standard.string(forKey: "whisperFolder").map { URL(fileURLWithPath: $0) } }
-        set { UserDefaults.standard.set(newValue?.path, forKey: "whisperFolder") }
+    /// The downloaded model, looked up under `base` on every launch. A stored
+    /// absolute path breaks: reinstalling the app (a Sideloadly refresh) moves
+    /// its data folder, and from 25 November the old path pointed nowhere, so
+    /// the app fell back to Apple's recogniser without a word.
+    private var modelFolder: URL? {
+        // Hidden folders skipped: the downloader's .cache mirrors the model's
+        // folder names but holds only download metadata.
+        guard let walk = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])
+        else { return nil }
+        for case let url as URL in walk where url.lastPathComponent == Self.variant {
+            let items = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+            if items.contains(where: { $0.hasSuffix(".mlmodelc") }) { return url }
+        }
+        return nil
     }
 
     var isReady: Bool { state == .ready }
+
+    /// Whisper is the chosen recogniser but can't run yet: what's wrong and
+    /// what to do, in a sentence. Nil when it is ready.
+    var problem: String? {
+        switch state {
+        case .ready: return nil
+        case .notDownloaded:
+            return "Whisper isn't on this phone, so only Apple's recogniser checks your answers, and it misses short words. Download Whisper (630 MB, on Wi-Fi)."
+        case .downloading(let p):
+            return "Whisper is downloading (\(Int(p * 100))%). Until it's ready, only Apple's recogniser checks your answers."
+        case .loading:
+            return "Whisper is getting ready (the first time takes a few minutes; keep the app open). Until then, only Apple's recogniser checks your answers."
+        case .failed(let why):
+            return "Whisper didn't start (\(why)), so only Apple's recogniser checks your answers. Try again, on Wi-Fi."
+        }
+    }
 
     var statusText: String {
         switch state {
@@ -65,16 +93,25 @@ final class WhisperEngine: ObservableObject {
 
     /// At launch: load the model if it was downloaded before.
     func loadIfDownloaded() {
-        guard state == .notDownloaded, let folder = savedFolder,
-              FileManager.default.fileExists(atPath: folder.path) else { return }
+        guard state == .notDownloaded else { return }
+        guard let folder = modelFolder else {
+            Log.write("whisper: no model on the phone (looked under \(base.path))", "speech")
+            return
+        }
         Task { await load(folder) }
     }
 
-    /// Settings → Download: fetch the model, then load it.
+    /// Download, or Try again after a failure: fetch the model (WhisperKit
+    /// skips files already there), then load it. A model already on the
+    /// phone that hasn't been tried yet is just loaded.
     func download() {
         switch state {
         case .downloading, .loading, .ready: return
         default: break
+        }
+        if state == .notDownloaded, let folder = modelFolder {
+            Task { await load(folder) }
+            return
         }
         state = .downloading(0)
         Log.write("whisper: downloading \(Self.variant)", "speech")
@@ -88,7 +125,6 @@ final class WhisperEngine: ObservableObject {
                         }
                     }
                 }
-                savedFolder = folder
                 Log.write("whisper: downloaded to \(folder.lastPathComponent)", "speech")
                 await load(folder)
             } catch {

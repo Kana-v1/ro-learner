@@ -180,6 +180,9 @@ def main():
             either = sum(1 for a in both if "correct" in (verdict(a, "whisper"), verdict(a, "apple")))
             print(f"        recognisers on the same {len(both)} answers: Whisper right {w}, "
                   f"Apple right {ap}, either {either}")
+        elif s["mode"] == "voice":
+            # 12E-13B ran a week like this unnoticed: the phone had lost Whisper
+            print("        WARNING: Whisper didn't run, graded by Apple's recogniser alone")
     print(f"\nstill wrong ({len(struggles)}), now first in the next review blocks:")
     for k, v in list(state["struggles"].items())[:25]:
         print(f"  {k:9} x{v['misses']}  {v['answer']!r:45} heard {last_heard.get(k)!r}")
