@@ -273,6 +273,10 @@ drill. It resumes where it stopped.
   — then send a short plain-English report back with
   `python3 tools/ingest_results.py --note "…"`; it is pushed to the data repo's
   `notes/` and the app shows it and marks those sessions analysed.
+  Before counting, it re-hears the misses' recordings with Whisper on the PC
+  (`tools/pc_whisper.py`, in the gitignored `.venv-whisper`; GPU, ~1 min for
+  150): a miss the PC hears right is the phone mishearing, not a struggle
+  (50 of 154 misses through 13F). Without the venv it says so and skips it.
 - **`review_auto()` puts struggles first** (up to 4, most missed first, only
   from episodes before the one being built), then the +1/+3/+7/+16 schedule.
   So building the next episodes after an ingest is what adapts the course.

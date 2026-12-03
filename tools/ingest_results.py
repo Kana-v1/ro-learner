@@ -23,6 +23,8 @@ pulled first), otherwise from the iCloud sync folder (tools/sync_folder.py);
 """
 import argparse
 import json
+import os
+import subprocess
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -35,6 +37,8 @@ ROOT = Path(__file__).resolve().parent.parent   # the project root
 ARCHIVE = ROOT / "data" / "results"
 FEEDBACK = ROOT / "data" / "feedback"          # notes sent from the app's feedback button
 STATE = ROOT / "data" / "state.json"
+VENV = ROOT / ".venv-whisper"                  # Whisper on the PC (tools/pc_whisper.py)
+REHEARD = ARCHIVE / "pc_whisper.json"          # its transcripts, by "session/recording"
 GENDER = {"ro_male": "m", "ro_radu": "m", "ro_female": "f", "ro_dana": "f", "ro_elena": "f"}
 
 
@@ -87,6 +91,63 @@ def answer_gender(slug, seg):
         return "m"
 
 
+def answers(slug, seg, expected):
+    """The drill's answer and its accepted phrasings, as the app grades it."""
+    p = ROOT / "episodes" / f"episode_{slug}.json"
+    try:
+        segs = json.loads(p.read_text(encoding="utf-8"))["segments"]
+        return [expected] + segs[seg + 1].get("accept", [])
+    except (OSError, KeyError, IndexError, json.JSONDecodeError):
+        return [expected]
+
+
+def heard_right(heard, options):
+    """Every word of the answer, or of an accepted phrasing, was heard
+    (e = este). Stricter than the app's grader: no near endings."""
+    words = lambda t: ["este" if w == "e" else w for w in fold(t).split()]
+    got = set(words(heard or ""))
+    return any(all(w in got for w in words(o)) for o in options)
+
+
+def rehear(sessions):
+    """The misses' recordings through Whisper on the PC; {"session/file":
+    transcript}, cached. The phone's compressed Whisper mishears what the PC
+    copy gets right (on 75 answers from 13D-13F: 20 right on the phone, 31
+    on the PC), and a misheard answer kept as a struggle drills a word the
+    learner already says."""
+    done = json.loads(REHEARD.read_text(encoding="utf-8")) if REHEARD.exists() else {}
+    jobs = []
+    for s in sessions:
+        for it in s["items"]:
+            if outcome(it) in ("correct", "unmarked"):
+                continue
+            a = it["attempts"][-1]
+            ref = f"{key(s)}/{a.get('audio')}"
+            path = data_repo.CLONE / "recordings" / ref
+            if a.get("audio") and ref not in done and path.exists():
+                prompt = " ".join(answers(s["episode"], it["seg"], it["expected"]))
+                jobs.append((ref, {"audio": str(path), "prompt": prompt}))
+    if not jobs:
+        return done
+    python = VENV / "bin" / "python"
+    if not python.exists():
+        print(f"\n{len(jobs)} miss(es) not re-checked: no Whisper on the PC (set up .venv-whisper, "
+              "see tools/pc_whisper.py)")
+        return done
+    nvidia = sorted((VENV / "lib").glob("python*/site-packages/nvidia/*/lib"))
+    env = dict(os.environ, LD_LIBRARY_PATH=":".join([str(p) for p in nvidia] + ["/usr/lib/wsl/lib"]))
+    print(f"\nre-checking {len(jobs)} miss(es) with Whisper on the PC...")
+    run = subprocess.run([str(python), str(ROOT / "tools" / "pc_whisper.py")], env=env, text=True,
+                         input=json.dumps([j for _, j in jobs]), capture_output=True)
+    if run.returncode != 0:
+        print(f"  Whisper on the PC failed:\n{run.stderr[-800:]}")
+        return done
+    for (ref, _), text in zip(jobs, json.loads(run.stdout)):
+        done[ref] = text
+    REHEARD.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
+    return done
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir", type=Path, help="where the app's result files are")
@@ -121,10 +182,19 @@ def main():
     # answer is asked in the vocabulary block, the mixed recall, the second
     # chance and later reviews, and getting it right in any of them (a review
     # in a later episode included) is what clears it.
+    # A miss that Whisper on the PC hears right counts as right: the phone
+    # misheard it.
+    reheard = rehear(sessions)
+    misheard = []
     history = defaultdict(list)          # folded answer -> [(started, outcome, item, episode)]
     for s in sessions:
         for it in s["items"]:
             o = outcome(it)
+            if o not in ("correct", "unmarked"):
+                pc = reheard.get(f"{key(s)}/{it['attempts'][-1].get('audio')}")
+                if heard_right(pc, answers(s["episode"], it["seg"], it["expected"])):
+                    o = "correct"
+                    misheard.append((s, it, pc))
             if o not in ("unmarked", "unheard"):
                 history[fold(it["expected"])].append((s["started"], o, it, s["episode"]))
 
@@ -183,6 +253,10 @@ def main():
         elif s["mode"] == "voice":
             # 12E-13B ran a week like this unnoticed: the phone had lost Whisper
             print("        WARNING: Whisper didn't run, graded by Apple's recogniser alone")
+    if misheard:
+        print(f"\nmisheard by the phone, heard right by Whisper on the PC ({len(misheard)}), not struggles:")
+        for s_, it, pc in misheard[-15:]:
+            print(f"  {s_['episode']:4} {it['expected']!r:40} phone {it['attempts'][-1].get('heard')!r}, PC {pc!r}")
     print(f"\nstill wrong ({len(struggles)}), now first in the next review blocks:")
     for k, v in list(state["struggles"].items())[:25]:
         print(f"  {k:9} x{v['misses']}  {v['answer']!r:45} heard {last_heard.get(k)!r}")

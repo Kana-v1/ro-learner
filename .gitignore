@@ -37,3 +37,6 @@ data/feedback/
 
 # personal path to the app sync folder (see tools/sync_folder.py)
 sync_folder.txt
+
+# Whisper on the PC (tools/pc_whisper.py): faster-whisper + CUDA libraries
+.venv-whisper/
