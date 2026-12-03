@@ -131,17 +131,18 @@ drill. It resumes where it stopped.
 **Whisper on the phone underperforms (tested 2026-12-03).** On the 160
 recordings of 12B–12D, the same model (large-v3 2024-09-30, same prompt) got
 71 right on a PC (faster-whisper, fp16) but 33 on the phone (WhisperKit,
-626 MB compressed). Settings → Whisper model + "Test Whisper on my
-recordings" (`WhisperTest.swift`) compare models on the phone itself; its
-per-answer lines are `[bench]` in the app log. Tried and rejected on the PC
+626 MB compressed). An on-phone test screen (removed afterwards; in git
+history as `WhisperTest.swift`) compared models on the phone itself. Tried and rejected on the PC
 (385 recordings): trimming silence (182 vs 183 right, no gain) and a
 "Română: " prompt prefix (92: Whisper writes the prefix as the answer).
 NVIDIA Parakeet/Canary were tested too and fail outright on short learner
 answers (no prompt, no language lock for Parakeet) — not worth revisiting.
 
-On the phone itself (Settings → Test Whisper, 150 answers from 13D–13F): the
+On the phone itself (150 answers from 13D–13F): the
 626 MB model got 53 right at 1.1 s an answer, the 2023 large-v3 947 MB 34 at
 2.6 s (and the phone ran hot), and the full 1.6 GB model is killed by iOS
 while loading — more memory than an app gets. So 626 MB stays, and the PC's
 extra accuracy is used after the fact: `ingest_results.py` re-hears the
 misses (see above).
+Apple's iOS 26 `SpeechTranscriber` (its newer on-device model) does not
+support Romanian: checked on the phone, 2026-12-03.

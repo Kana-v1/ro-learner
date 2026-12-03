@@ -16,8 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The iOS 26 SDK (SpeechTranscriber, NewAppleSpeech.swift) needs Xcode
-      # 26; the runner's default is older.
+      # Newest Xcode 26 on the runner (its default is older); the build
+      # has used it since 2026-12-03.
       - name: Toolchain
         run: |
           ls -d /Applications/Xcode*.app
