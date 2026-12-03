@@ -405,6 +405,16 @@ its content and pacing.
 5. Optionally backfill episodes 1–4 into memory-first episodes
 6. Upload `out/` to Cloudflare R2 under an unguessable path and subscribe in
    Pocket Casts
+7. **Whisper on the phone underperforms (tested 2026-12-03).** On the 160
+   recordings of 12B–12D, the same model (large-v3 2024-09-30, same prompt) got
+   71 right on a PC (faster-whisper, fp16) but 33 on the phone (WhisperKit,
+   626 MB compressed). Settings → Whisper model + "Test Whisper on my
+   recordings" (`WhisperTest.swift`) compare models on the phone itself; its
+   per-answer lines are `[bench]` in the app log. Tried and rejected on the PC
+   (385 recordings): trimming silence (182 vs 183 right, no gain) and a
+   "Română: " prompt prefix (92: Whisper writes the prefix as the answer).
+   NVIDIA Parakeet/Canary were tested too and fail outright on short learner
+   answers (no prompt, no language lock for Parakeet) — not worth revisiting.
 
 ## Conventions
 

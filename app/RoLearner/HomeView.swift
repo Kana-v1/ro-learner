@@ -43,6 +43,7 @@ struct HomeView: View {
     @State private var share: ShareItem?
     @State private var showResults = false
     @State private var showFeedback = false
+    @State private var showWhisperTest = false
     @State private var filter: EpisodeFilter = .all
     @AppStorage("episodeSort") private var sort: EpisodeSort = .newest
     @State private var query = ""
@@ -134,6 +135,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showResults) {
             ResultsView().environmentObject(store)
+        }
+        .sheet(isPresented: $showWhisperTest) {
+            WhisperTestView(episodeOpen: active != nil).environmentObject(store)
         }
         .sheet(isPresented: $showFeedback) {
             FeedbackSheet(about: nil, kinds: FeedbackSheet.homeKinds) { kind, text in
@@ -398,10 +402,23 @@ struct HomeView: View {
                 Text(recognitionNote)
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 if recognitionMode == "whisper" {
+                    HStack {
+                        Text("Whisper model")
+                        Spacer()
+                        Picker("Whisper model", selection: Binding(get: { whisper.variant },
+                                                                   set: { whisper.select($0) })) {
+                            ForEach(WhisperEngine.models) { m in Text(m.label).tag(m.id) }
+                        }
+                        .tint(Theme.accent)
+                        .disabled(WhisperTest.shared.isRunning)
+                    }
                     switch whisper.state {
                     case .notDownloaded, .failed:
-                        Button("Download Whisper (630 MB, use Wi-Fi)") { whisper.download() }
-                            .buttonStyle(OutlineButtonStyle())
+                        Button(whisper.state == .notDownloaded
+                               ? "Download Whisper (\(whisper.model.megabytes) MB, use Wi-Fi)" : "Try again") {
+                            whisper.download()
+                        }
+                        .buttonStyle(OutlineButtonStyle())
                     case .downloading(let p):
                         ProgressView(value: p).tint(Theme.accent)
                     case .loading:
@@ -412,6 +429,14 @@ struct HomeView: View {
                         }
                     case .ready:
                         EmptyView()
+                    }
+                    Button("Test Whisper on my recordings") { showWhisperTest = true }
+                        .buttonStyle(OutlineButtonStyle())
+                    let others = whisper.otherModelsMegabytes
+                    if others > 0 {
+                        Button("Delete the other Whisper models (\(others) MB)") { whisper.deleteOtherModels() }
+                            .buttonStyle(OutlineButtonStyle())
+                            .disabled(WhisperTest.shared.isRunning)
                     }
                 }
                 Toggle("Headphone microphone (experimental)", isOn: $headsetMic).tint(Theme.accent)
@@ -549,6 +574,7 @@ struct HomeView: View {
     private func start(_ launch: PlayerLaunch?) {
         guard let launch else { return }
         Log.write("start \(launch.pack.header.slug) with \(whisperMissing ? "Apple only: whisper \(whisper.statusText)" : "whisper ready")", "speech")
+        WhisperTest.shared.stop()        // the episode needs Whisper to itself
         active?.close()
         active = SessionEngine(pack: launch.pack, store: store, voiceMode: voiceMode,
                                headsetMic: headsetMic, resume: launch.resume)
