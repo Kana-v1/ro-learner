@@ -9,8 +9,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 30
+    # Intel: on 2026-12-03 two runs in a row waited 15 min for an arm64 Mac
+    # ("capacity constraints") and were cancelled unbuilt.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
