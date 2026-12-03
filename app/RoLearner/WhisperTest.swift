@@ -209,11 +209,16 @@ struct WhisperTestView: View {
     @ObservedObject private var test = WhisperTest.shared
     @ObservedObject private var whisper = WhisperEngine.shared
     let episodeOpen: Bool
+    @State private var appleSpeech: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Test Whisper").font(.system(size: 24, weight: .semibold))
+                CardBox {
+                    SectionLabel(text: "APPLE'S NEW RECOGNISERS")
+                    Text(appleSpeech ?? "Checking…").font(.system(size: 14))
+                }
                 Text("Whisper hears your recorded answers again and the app marks them, as in an episode. Run it once per model, on Wi-Fi or not: it doesn't use the network. One answer at a time with a rest between; it pauses if the phone gets hot or you leave the app.")
                     .font(.system(size: 14)).foregroundStyle(Theme.text2)
                 Text("Model: \(whisper.model.label) · \(whisper.statusText)")
@@ -225,6 +230,7 @@ struct WhisperTestView: View {
         }
         .background(Theme.raised.ignoresSafeArea())
         .foregroundStyle(Theme.text)
+        .task { appleSpeech = await NewAppleSpeech.check() }
     }
 
     @ViewBuilder private var progress: some View {
